@@ -106,6 +106,18 @@ python -m pytest tests -q
 python eval/run_eval.py     # writes eval/results.json and eval/RESULTS.md
 ```
 
+## Live demo deployment
+
+A `render.yaml` Blueprint deploys this repo as one free Render web
+service (`enterprise-agentic-rag-assistant`): in Render, choose
+**New + -> Blueprint** and connect this repo. The deployment runs the
+Gemini provider; set `GEMINI_API_KEY` in the Render dashboard
+(Environment) to enable live answers - the page loads and documents
+can be indexed without it, but questions need the key. Free-tier
+notes: the service sleeps after about 15 minutes idle and takes a
+short while to wake, and the ChromaDB index is not persistent, so
+use **Load sample company policies** again after a restart.
+
 ## Evaluation results
 
 Measured on the fictional sample corpus in `sample_data/` with 32 questions

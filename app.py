@@ -87,6 +87,12 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
+    if settings.llm_provider != "mock" and not settings.api_key:
+        st.warning(
+            "No LLM API key is configured on this deployment yet, so "
+            "live answers are disabled. Documents can still be indexed. "
+            "Set GEMINI_API_KEY in the hosting dashboard to enable answers."
+        )
     st.write(f"**LLM provider:** {settings.llm_provider} / {settings.resolved_model}")
     st.write(f"**Embeddings:** {settings.embedding_provider}")
     st.write(f"**Max query retries:** {settings.max_retries}")
@@ -107,8 +113,15 @@ if question:
     else:
         with st.chat_message("user"):
             st.write(question)
-        with st.spinner("Searching documents and checking evidence..."):
-            result = get_agent(store).ask(question)
+        try:
+            with st.spinner("Searching documents and checking evidence..."):
+                result = get_agent(store).ask(question)
+        except RuntimeError as exc:
+            st.error(
+                "Live answers are not available right now. "
+                f"({exc})"
+            )
+            st.stop()
         st.session_state.history.append(result)
         with st.chat_message("assistant"):
             st.write(result["answer"])

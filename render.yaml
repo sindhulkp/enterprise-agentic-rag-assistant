@@ -1,0 +1,29 @@
+# Render Blueprint - deploys this repo as one free web service.
+# In Render: New + -> Blueprint -> connect this repo. Render reads this
+# file and gives the service a public URL like
+# https://enterprise-agentic-rag-assistant.onrender.com
+# GEMINI_API_KEY is left unset here (sync: false): the page loads and
+# documents can be indexed without it, but live answers need the key.
+# Set it in the Render dashboard (Environment) - never commit a key.
+# Note: the free tier has no persistent disk, so the ChromaDB index
+# resets when the service restarts or redeploys; use "Load sample
+# company policies" again after a restart. The service also sleeps
+# after about 15 minutes idle and takes a short while to wake.
+services:
+  - type: web
+    name: enterprise-agentic-rag-assistant
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-flash-lite-latest
+      - key: EMBEDDING_PROVIDER
+        value: local
+      - key: GEMINI_API_KEY
+        sync: false
