@@ -9,38 +9,45 @@ when it does **not** have enough information instead of guessing.
 
 ## What it does
 
-- **Intent routing first:** greetings, ambiguous, unrelated and malicious
-  messages are handled without a document search or LLM call. Only
-  document questions enter the RAG workflow — this is a company knowledge
-  assistant, not a general chatbot.
+- **Accounts and private workspaces:** sign up / log in (passwords hashed
+  with PBKDF2 + salt, SQLite storage). Each user's uploaded documents,
+  search index and chat history are private to that user. A clearly
+  labelled one-click **demo account** (`demo` / `demo1234`) plus
+  **Load sample company policies** lets recruiters test without sign-up.
+- **Separate admin dashboard:** evaluation results, security log, user
+  feedback and system settings are visible only to administrators
+  (see Admin setup). Regular users see a clean dashboard with no model
+  names, chunk counts or other technical details.
+- **Intent routing first:** greetings ("Hi", "Good morning"), general
+  conversation ("What can you do?"), ambiguous, unrelated and malicious
+  messages are handled naturally without a document search — even with
+  no documents uploaded. Only document questions enter the RAG workflow.
+- **Conversation memory:** follow-up questions ("What about part-time
+  employees?") use previous turns for context; answers stay grounded
+  and cited. Chat history can be reopened, renamed and deleted;
+  **New chat** starts fresh without deleting documents.
 - Upload PDF / .txt / .md documents (limits: 5 files, 10 MB each); text is
   extracted with page numbers (PyMuPDF), split into overlapping chunks, and
-  stored with metadata (filename, page, chunk ID) in ChromaDB. Each browser
-  session gets its own isolated collection.
+  stored with metadata (filename, page, chunk ID) in ChromaDB. Document
+  list shows names, upload dates and processing status, with
+  select-and-delete.
 - **Hybrid retrieval:** semantic search over embeddings (ChromaDB) plus
   keyword search (BM25), merged and ranked with reciprocal rank fusion.
-  Semantic, keyword and fused scores are shown for every result.
 - **Agentic workflow (LangGraph):** intent → retrieve → evidence check →
   answer with inline citations like `[leave_policy.pdf, p.1]`, or an
-  explicit "not enough information" response. Weak evidence triggers a
-  rule-based query rewrite and one retry; borderline evidence goes to an
-  LLM evidence judge. Every step is timed and shown as a readable workflow
-  timeline (raw JSON available under "Advanced").
-- **Citations you can verify:** "Answer citations" (only sources actually
-  cited) are separated from "Retrieved documents" (all results + scores),
-  and each citation can render the exact supporting PDF page as an image.
+  explicit "not enough information" response instead of guessing.
+- **Citations you can verify:** each cited source can render the exact
+  supporting PDF page as an image, including for uploaded documents.
+- **Suggested questions** are generated from your indexed documents and
+  refresh when documents change.
+- **Response actions:** Copy, Regenerate, thumbs up/down feedback, and
+  download a response or the whole conversation as a PDF with citations.
+- **Light/dark mode** toggle (saved per user), responsive layout for
+  laptops, tablets and phones, and plain-language loading messages.
 - **Prompt-injection protection:** retrieved text is untrusted data.
   Instruction-like sentences are detected, quarantined (removed before the
-  text reaches the LLM), redacted in the employee UI, and recorded in a
-  separate metadata-only security log. Upload/query rate limits protect the
-  public demo. The assistant has no tools or actions to trigger.
-- **Streamlit UI:** dark professional theme, document/chunk/index stat
-  cards, clickable suggested questions, new-chat button, document
-  management (remove/clear), evaluation dashboard and security log tabs.
-- **Measured evaluation:** 46 test questions (answerable, unanswerable,
-  injection and intent-routing tests) scored for retrieval accuracy, answer
-  correctness, citation quality and latency, with per-category breakdowns
-  in the in-app dashboard. See [eval/RESULTS.md](eval/RESULTS.md).
+  text reaches the LLM), redacted in the user UI, and recorded in the
+  admin-only security log. Upload/query rate limits protect the demo.
 
 ## Architecture
 
@@ -102,8 +109,26 @@ Web UI:
 streamlit run app.py
 ```
 
-Then click **Load sample company policies** in the sidebar and ask, for
-example, *"How many annual leave days do I get?"*
+Log in, or click **Try the demo**, then **Load sample company
+policies** in the sidebar and ask, for example, *"How many annual leave
+days do I get?"* Follow-ups work too: *"What about part-time employees?"*
+
+## Admin setup
+
+The admin dashboard (evaluation, security log, feedback, system
+settings, user list) is enabled only when an admin password is set in
+the environment — it is never committed to this repo:
+
+```bash
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=<choose-a-strong-password>
+```
+
+On Render: service → **Environment** → add `ADMIN_PASSWORD` → Save
+(the service redeploys). Then log in as `admin` with that password and
+open **Admin dashboard** in the sidebar. Without `ADMIN_PASSWORD`,
+admin login is disabled. The public demo login is `demo` / `demo1234`
+(regular user role only).
 
 Command line:
 
@@ -134,7 +159,7 @@ use **Load sample company policies** again after a restart.
 
 ## Evaluation results
 
-Measured on the fictional sample corpus in `sample_data/` with 46 questions
+Measured on the fictional sample corpus in `sample_data/` with 48 questions
 (answerable, unanswerable, injection and intent-routing tests). Full method, per-question
 results and the provider/model used are in [eval/RESULTS.md](eval/RESULTS.md);
 raw answers are in `eval/results.json`.
@@ -143,16 +168,16 @@ raw answers are in `eval/results.json`.
 | Metric | Measured result |
 |---|---|
 | Retrieval accuracy (expected source in top-k) | 100.0% |
-| Answer correctness (all 46 questions) | 100.0% |
+| Answer correctness (all 48 questions) | 100.0% |
 | Unanswerable questions handled correctly | 100.0% |
 | Citation quality (expected file+page, all citations valid) | 100.0% |
-| Latency mean / median / p95 | 4.54s / 3.73s / 9.79s |
+| Latency mean / median / p95 | 2.55s / 1.77s / 6.49s |
 
 Run on 2026-12-31 with Gemini (`gemini-flash-lite-latest`) as the LLM
 provider and local embeddings, because the OpenAI account used during
 development had no API credits; OpenAI (`gpt-4o-mini`) is the default
-configured provider and the same code path. The 46 questions include
-answerable, unanswerable, injection and intent-routing cases. The sample
+configured provider and the same code path. The 48 questions include
+answerable, unanswerable, injection, intent-routing and follow-up cases. The sample
 corpus is small (7 fictional documents, 13 chunks), so treat these numbers
 as a pipeline correctness check, not a production benchmark.
 <!-- METRICS:END -->
@@ -216,16 +241,21 @@ Measured before/after on the same 5 questions (Gemini
 - BM25 index is rebuilt in memory from ChromaDB contents; fine at this
   scale, not a design for millions of chunks.
 - Prompt-injection defenses reduce risk; they do not guarantee protection.
-- No authentication or per-user permissions. Sessions are isolated by
-  collection, but Streamlit session isolation is not a security boundary —
-  real auth/access control is required before any internal deployment.
+- Authentication is demo-grade (hashed passwords + roles in SQLite), not
+  enterprise SSO/OAuth, and there is no email verification or password
+  reset. On free-tier hosting without a persistent disk, accounts, chat
+  history, uploaded files and indexes reset when the service restarts or
+  redeploys.
 - Score thresholds are tuned on the sample corpus; re-tune them on real
   documents before trusting the judge-skipping paths.
 
 ## Project structure
 
 ```
-app.py                  Streamlit UI
+app.py                  Streamlit UI (user + admin dashboards)
+src/rag/accounts.py     Accounts, per-user docs/chats/feedback (SQLite)
+src/rag/suggestions.py  Suggested questions from indexed documents
+src/rag/export.py       Conversation/response PDF export
 src/rag/
   intent.py             Intent routing before retrieval
   pageview.py           PDF page rendering for citations
@@ -241,7 +271,7 @@ src/rag/
   cli.py                Command-line interface
 sample_data/            Fictional sample policies (+ injection test doc)
 scripts/                Sample-data generator
-eval/                   46 questions, runner, measured results
+eval/                   48 questions, runner, measured results
 tests/                  Pytest suite (offline, mock LLM)
 docs/                   Architecture diagram + generator
 ```

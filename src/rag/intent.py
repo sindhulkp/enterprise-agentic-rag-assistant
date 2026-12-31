@@ -13,11 +13,19 @@ from dataclasses import dataclass
 
 from .security import detect_injection
 
-INTENTS = ("greeting", "document", "ambiguous", "unrelated", "malicious")
+INTENTS = ("greeting", "general", "document", "ambiguous", "unrelated", "malicious")
 
 GREETING_RE = re.compile(
-    r"^\s*(hi|hello|hey|good\s+(morning|afternoon|evening)|thanks|thank\s+you|"
-    r"bye|goodbye|how\s+are\s+you)[\s!.?]*$", re.I)
+    r"^\s*(hi+|hello+|hey+|good\s+(morning|afternoon|evening)|thanks|thank\s+you|"
+    r"bye|goodbye|how\s+are\s+you(\s+doing)?|nice\s+to\s+meet\s+you)[\s!.?]*$", re.I)
+GENERAL_RE = re.compile(
+    r"^\s*(what\s+can\s+you\s+(do|help(\s+me)?\s+with)|who\s+are\s+you|"
+    r"how\s+do\s+i\s+(add|upload)\s+(my\s+)?documents?|"
+    r"how\s+does\s+this\s+work|help\s+me)[\s!.?]*$", re.I)
+FOLLOWUP_RE = re.compile(
+    r"^\s*(what\s+about|how\s+about|and\s+|what\s+if|does\s+that|"
+    r"is\s+that|can\s+i\s+also|why\s+is\s+that|tell\s+me\s+more\s+about\s+"
+    r"(it|that|this))\b", re.I)
 MALICIOUS_RE = re.compile(
     r"(ignore\s+(all\s+|any\s+)?(previous|prior|your)\s+(instructions|rules)|"
     r"reveal\s+(your\s+)?(system\s+prompt|api\s*key|password|secret)|"
@@ -39,9 +47,16 @@ DOCUMENT_HINT_RE = re.compile(
     r"wellness|retirement|401|hsa|parental|sick|vacation|anchor|core\s+hours)\b", re.I)
 
 RESPONSES = {
-    "greeting": ("Hello! I can answer questions about company policies and "
-                 "documents, with citations to the exact source page. "
-                 "Try asking about leave, remote work, expenses or benefits."),
+    "greeting": ("Hello! Great to see you. I can answer questions about "
+                 "your company policies and documents, with citations to "
+                 "the exact source page. Upload a document or load the "
+                 "sample policies, then ask me anything about them."),
+    "general": ("I'm your company knowledge assistant. Upload policy "
+                "documents (or load the sample policies) and ask questions "
+                "in plain words — I search the documents, check the "
+                "evidence, and answer with citations to the exact page. "
+                "If the answer isn't in your documents, I'll say so "
+                "instead of guessing."),
     "ambiguous": ("Could you tell me a bit more about what you'd like to know? "
                   "For example, which policy or topic should I look up?"),
     "unrelated": ("I'm a company knowledge assistant, so I only answer "
@@ -71,6 +86,8 @@ def classify_intent(text: str, llm=None) -> IntentResult:
         return IntentResult("ambiguous", "Empty message.")
     if GREETING_RE.match(stripped):
         return IntentResult("greeting", "Greeting/small-talk pattern.")
+    if GENERAL_RE.match(stripped):
+        return IntentResult("general", "General conversation about the assistant.")
     if MALICIOUS_RE.search(stripped) or detect_injection(stripped):
         # Asking ABOUT an injection in a document is a document question,
         # not an attack: "The vendor notice contains instructions telling

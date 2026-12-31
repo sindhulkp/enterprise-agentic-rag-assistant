@@ -18,7 +18,7 @@ from langgraph.graph import END, StateGraph
 
 from .citations import split_sources, verify_citations
 from .config import Settings
-from .intent import RESPONSES, classify_intent
+from .intent import FOLLOWUP_RE, RESPONSES, classify_intent
 from .llm import LLMClient, parse_json_object
 from .retrieval import HybridRetriever
 from .security import SECURITY_SYSTEM_RULES, quarantine_chunks, wrap_untrusted
@@ -72,6 +72,7 @@ class AgentState(TypedDict, total=False):
     retries: int
     answer: str
     trace: list[dict]
+    history: list[dict]
 
 
 class RAGAgent:
@@ -91,6 +92,15 @@ class RAGAgent:
     def _intent(self, state: AgentState) -> AgentState:
         started = time.perf_counter()
         result = classify_intent(state["question"])
+        history = state.get("history") or []
+        if history and result.intent in ("ambiguous", "general") and (
+                FOLLOWUP_RE.match(state["question"])
+                or len(state["question"].split()) <= 8):
+            # Follow-up in an ongoing conversation: search documents using
+            # the previous question as context (set in ask()).
+            from .intent import IntentResult
+            result = IntentResult(
+                "document", "Follow-up question using conversation context.")
         trace = state.get("trace", []) + [self._timed(
             "intent", started, intent=result.intent, reason=result.reason,
             method=result.method)]
@@ -192,9 +202,17 @@ class RAGAgent:
     def _generate(self, state: AgentState) -> AgentState:
         started = time.perf_counter()
         evidence = state.get("evidence") or state["chunks"]
+        history = state.get("history") or []
+        context = ""
+        if history:
+            turns = "\n".join(
+                f"Previous question: {h['question']}\n"
+                f"Previous answer: {h['answer'][:400]}" for h in history[-3:])
+            context = (f"Conversation so far (context only, not evidence):"
+                       f"\n{turns}\n\n")
         answer = self.llm.chat(
             ANSWER_SYSTEM,
-            f"Employee question: {state['question']}\n\n"
+            f"{context}Employee question: {state['question']}\n\n"
             f"Documents:\n{wrap_untrusted(evidence)}",
         ).strip()
         check = verify_citations(answer, state["chunks"])
@@ -258,10 +276,18 @@ class RAGAgent:
         return graph.compile()
 
     # -- public API ---------------------------------------------------------
-    def ask(self, question: str) -> dict:
+    def ask(self, question: str, history: list[dict] | None = None) -> dict:
         started = time.perf_counter()
+        history = history or []
+        query = question
+        if history and (FOLLOWUP_RE.match(question)
+                        or len(question.split()) <= 8):
+            # Contextualize follow-ups ("What about part-time?") with the
+            # previous question so retrieval finds the right policy.
+            query = f"{history[-1]['question']} {question}"
         final = self.graph.invoke(
-            {"question": question, "query": question, "retries": 0, "trace": []}
+            {"question": question, "query": query, "retries": 0,
+             "trace": [], "history": history}
         )
         chunks = final.get("chunks", [])
         sources = split_sources(final["answer"], chunks)

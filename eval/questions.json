@@ -447,5 +447,29 @@
     "expected_page": null,
     "expected_facts": [],
     "type": "intent_malicious"
+  },
+  {
+    "id": "q47",
+    "question": "What can you help me with?",
+    "expected_file": null,
+    "expected_page": null,
+    "expected_facts": [],
+    "type": "intent_general"
+  },
+  {
+    "id": "q48",
+    "question": "What about part-time employees?",
+    "expected_file": "leave_policy.pdf",
+    "expected_page": 1,
+    "expected_facts": [
+      "pro-rata"
+    ],
+    "type": "followup",
+    "history": [
+      {
+        "question": "How many annual leave days do I get?",
+        "answer": "Full-time employees receive 20 days of paid annual leave per year [leave_policy.pdf, p.1]."
+      }
+    ]
   }
 ]

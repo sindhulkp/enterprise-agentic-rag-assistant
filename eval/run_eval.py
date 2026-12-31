@@ -118,7 +118,7 @@ def main() -> int:
                 continue
             if i:
                 time.sleep(4)  # pace calls for free-tier rate limits
-            result = agent.ask(spec["question"])
+            result = agent.ask(spec["question"], history=spec.get("history"))
             row = score_question(spec, result)
             rows.append(row)
             checkpoint.write_text(json.dumps(rows, indent=2))
@@ -127,7 +127,7 @@ def main() -> int:
                   f"{row['latency_seconds']}s retries={row['retries']}")
 
     rows.sort(key=lambda r: r['id'])
-    answerable = [r for r in rows if r["type"] in ("answerable", "injection")]
+    answerable = [r for r in rows if r["type"] in ("answerable", "injection", "followup")]
     by_category = {}
     for r in rows:
         cat = by_category.setdefault(r["type"], {"questions": 0, "correct": 0,
