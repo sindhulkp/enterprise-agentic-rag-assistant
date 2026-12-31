@@ -32,6 +32,7 @@ from rag.retrieval import HybridRetriever
 from rag.security import redact_for_display
 from rag.store import DocumentStore
 from rag.suggestions import suggest_questions
+from rag.theme import theme_css
 
 st.set_page_config(page_title="Enterprise AI Assistant", layout="wide",
                    initial_sidebar_state="expanded")
@@ -40,49 +41,15 @@ settings = Settings()
 accounts = AccountStore()
 DATA_DIR = PROJECT_ROOT / "data" / "users"
 
-THEMES = {
-    "dark": dict(bg="#0b1220", panel="#111c30", border="#1e3a52",
-                 text="#e5edf7", muted="#9fb6cc", hero1="#0f2233",
-                 hero2="#12314a", accent="#38bdf8"),
-    "light": dict(bg="#f6f8fb", panel="#ffffff", border="#d7e0ea",
-                  text="#14202e", muted="#5b6b7c", hero1="#e8f1fa",
-                  hero2="#dbeafe", accent="#0369a1"),
-}
-
-
 def apply_theme(theme: str) -> None:
-    t = THEMES.get(theme, THEMES["dark"])
-    st.markdown(f"""
-<style>
-.stApp {{background:{t['bg']}; color:{t['text']};}}
-.block-container {{padding-top:1.1rem; max-width:1100px;}}
-.hero {{background:linear-gradient(135deg,{t['hero1']},{t['hero2']});
- border:1px solid {t['border']}; border-radius:16px;
- padding:18px 22px; margin-bottom:14px;}}
-.hero h1 {{font-size:1.55rem; margin:0; color:{t['text']};}}
-.hero p {{color:{t['muted']}; margin:4px 0 0;}}
-.badge {{float:right; background:#14532d; color:#4ade80; padding:3px 12px;
- border-radius:999px; font-size:.8rem; font-weight:600;}}
-.stat {{background:{t['panel']}; border:1px solid {t['border']};
- border-radius:14px; padding:14px 18px;}}
-.stat .num {{font-size:1.5rem; font-weight:700; color:{t['text']};}}
-.stat .lbl {{color:{t['muted']}; font-size:.85rem;}}
-.ready {{color:#22c55e;}} .empty {{color:#f59e0b;}}
-.step {{border-left:3px solid {t['accent']}; padding:4px 0 4px 12px; margin:6px 0;}}
-.step small {{color:{t['muted']};}}
-button {{min-height:44px;}}
-@media (max-width: 700px) {{
-  .block-container {{padding-left:.6rem; padding-right:.6rem;}}
-  .hero h1 {{font-size:1.2rem;}}
-  .stat .num {{font-size:1.15rem;}}
-}}
-</style>""", unsafe_allow_html=True)
+    st.markdown(theme_css(theme), unsafe_allow_html=True)
 
 
 # --- session state -----------------------------------------------------------
 for key, default in [("user", None), ("conversation_id", None),
                      ("pending_question", None), ("query_times", []),
-                     ("view", "assistant"), ("theme", "dark")]:
+                     ("view", "assistant"), ("theme", "dark"),
+                     ("viewed_pages", {})]:
     st.session_state.setdefault(key, default)
 
 
@@ -200,6 +167,7 @@ with st.sidebar:
     st.caption(f"Signed in as **{user['username']}**"
                + (" (administrator)" if is_admin else ""))
     theme_label = st.radio("Appearance", ["Dark", "Light"], horizontal=True,
+                           key="appearance-radio",
                            index=0 if st.session_state.theme == "dark" else 1)
     chosen_theme = theme_label.lower()
     if chosen_theme != st.session_state.theme:
@@ -209,6 +177,7 @@ with st.sidebar:
     if st.button("Log out", use_container_width=True):
         st.session_state.user = None
         st.session_state.conversation_id = None
+        st.session_state.viewed_pages = {}
         st.rerun()
     st.divider()
 
@@ -320,22 +289,49 @@ with st.sidebar:
 
 # --- answer rendering ----------------------------------------------------------
 def show_page(filename: str, page: int, key: str) -> None:
+    """Clickable citation: show the exact source page.
+
+    The rendered page is kept in session state so it survives later
+    reruns (feedback, theme switch, new questions) instead of
+    disappearing until the button is clicked again.
+    """
+    state_key = f"{st.session_state.conversation_id}:{key}"
     if st.button(f"View {filename} p.{page}", key=key):
         own = user_files_dir(user_id) / filename
         sample = PROJECT_ROOT / "sample_data" / filename
         source = own if own.exists() else (sample if sample.exists() else None)
         if source is None:
-            st.info("The original file is not available; the supporting "
-                    "text is shown above.")
-            return
-        try:
-            if filename.lower().endswith(".pdf"):
-                st.image(render_pdf_page(source, page),
-                         caption=f"{filename} — page {page}")
-            else:
-                st.code(pdf_page_text(source, page)[:4000])
-        except Exception:
-            st.error("Sorry, that page could not be displayed.")
+            st.session_state.viewed_pages[state_key] = {
+                "kind": "missing", "filename": filename, "page": page}
+        else:
+            try:
+                if filename.lower().endswith(".pdf"):
+                    st.session_state.viewed_pages[state_key] = {
+                        "kind": "image", "filename": filename, "page": page,
+                        "data": render_pdf_page(source, page)}
+                else:
+                    st.session_state.viewed_pages[state_key] = {
+                        "kind": "text", "filename": filename, "page": page,
+                        "data": pdf_page_text(source, page)[:4000]}
+            except Exception:
+                st.session_state.viewed_pages[state_key] = {
+                    "kind": "error", "filename": filename, "page": page}
+    viewed = st.session_state.viewed_pages.get(state_key)
+    if not viewed:
+        return
+    if viewed["kind"] == "image":
+        st.image(viewed["data"], use_container_width=True,
+                 caption=f"{viewed['filename']} — page {viewed['page']}")
+    elif viewed["kind"] == "text":
+        st.code(viewed["data"])
+    elif viewed["kind"] == "missing":
+        st.info("The original file is not available; the supporting "
+                "text is shown above.")
+    else:
+        st.error("Sorry, that page could not be displayed.")
+    if st.button(f"Hide {filename} p.{page}", key=f"hide-{key}"):
+        st.session_state.viewed_pages.pop(state_key, None)
+        st.rerun()
 
 
 def render_result(item: dict, idx: int) -> None:
