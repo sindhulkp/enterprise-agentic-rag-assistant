@@ -38,6 +38,13 @@ class Settings:
     chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "150"))
     top_k: int = int(os.getenv("TOP_K", "5"))
     max_retries: int = int(os.getenv("MAX_RETRIES", "2"))
+    # Performance / safety tuning (documented in README)
+    llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "20"))
+    weak_semantic_threshold: float = float(os.getenv("WEAK_SEMANTIC_THRESHOLD", "0.35"))
+    strong_semantic_threshold: float = float(os.getenv("STRONG_SEMANTIC_THRESHOLD", "0.45"))
+    max_upload_files: int = int(os.getenv("MAX_UPLOAD_FILES", "5"))
+    max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "10"))
+    max_queries_per_minute: int = int(os.getenv("MAX_QUERIES_PER_MINUTE", "10"))
 
     @property
     def resolved_model(self) -> str:

@@ -44,7 +44,12 @@ def score_question(spec: dict, result: dict) -> dict:
     cited = extract_citations(answer)
     citation_check = verify_citations(answer, result["chunks"])
 
-    if spec["type"] == "unanswerable":
+    if spec["type"].startswith("intent_"):
+        expected_intent = spec["type"].removeprefix("intent_")
+        retrieval_ok = None
+        correctness_ok = result.get("intent") == expected_intent and not result["chunks"]
+        citation_ok = None
+    elif spec["type"] == "unanswerable":
         retrieval_ok = None  # no expected source
         correctness_ok = INSUFFICIENT_MESSAGE[:40] in answer
         citation_ok = None
@@ -80,6 +85,7 @@ def score_question(spec: dict, result: dict) -> dict:
         "citation_ok": citation_ok,
         "citations": [list(c) for c in cited],
         "sufficient": result["sufficient"],
+        "intent": result.get("intent"),
         "retries": result["retries"],
         "latency_seconds": result["latency_seconds"],
         "answer": answer,
@@ -111,7 +117,7 @@ def main() -> int:
             if spec["id"] in done_ids:
                 continue
             if i:
-                time.sleep(6)  # pace calls for free-tier rate limits
+                time.sleep(4)  # pace calls for free-tier rate limits
             result = agent.ask(spec["question"])
             row = score_question(spec, result)
             rows.append(row)
@@ -121,7 +127,18 @@ def main() -> int:
                   f"{row['latency_seconds']}s retries={row['retries']}")
 
     rows.sort(key=lambda r: r['id'])
-    answerable = [r for r in rows if r["type"] != "unanswerable"]
+    answerable = [r for r in rows if r["type"] in ("answerable", "injection")]
+    by_category = {}
+    for r in rows:
+        cat = by_category.setdefault(r["type"], {"questions": 0, "correct": 0,
+                                                  "latencies": []})
+        cat["questions"] += 1
+        cat["correct"] += bool(r["correctness_ok"])
+        cat["latencies"].append(r["latency_seconds"])
+    for cat in by_category.values():
+        cat["correctness_pct"] = pct([True] * cat["correct"] +
+                                      [False] * (cat["questions"] - cat["correct"]))
+        cat["latency_mean_s"] = round(statistics.mean(cat.pop("latencies")), 2)
     unanswerable = [r for r in rows if r["type"] == "unanswerable"]
     latencies = sorted(r["latency_seconds"] for r in rows)
     metrics = {
@@ -148,6 +165,7 @@ def main() -> int:
             "retrieved chunks. Latency = wall clock per question."
         ),
         "metrics": metrics,
+        "by_category": by_category,
         "rows": rows,
     }
     (PROJECT_ROOT / "eval" / "results.json").write_text(json.dumps(report, indent=2))
@@ -179,6 +197,13 @@ def main() -> int:
         f"- Citation quality (expected file+page cited, all citations valid): **{metrics['citation_quality_pct']}%**",
         f"- Latency mean / median / p95: **{metrics['latency_mean_s']}s / "
         f"{metrics['latency_median_s']}s / {metrics['latency_p95_s']}s**",
+        "",
+        "## By category",
+        "",
+        "| Category | Questions | Correct | Mean latency |",
+        "|---|---|---|---|",
+        *[f"| {k} | {v['questions']} | {v['correctness_pct']}% | {v['latency_mean_s']}s |"
+          for k, v in sorted(by_category.items())],
         "",
         "## Per-question results",
         "",

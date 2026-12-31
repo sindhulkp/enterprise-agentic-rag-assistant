@@ -28,13 +28,28 @@ class LLMClient:
                     f"No API key found for provider '{self.provider}'. "
                     f"Set it in your .env file (see .env.example)."
                 )
-            self._client = OpenAI(api_key=settings.api_key, base_url=settings.base_url)
+            self._client = OpenAI(api_key=settings.api_key, base_url=settings.base_url,
+                                  timeout=settings.llm_timeout_seconds, max_retries=0)
+
+    def chat_stream(self, system: str, user: str, temperature: float = 0.0):
+        """Yield answer tokens as they arrive (mock yields one chunk)."""
+        if self.provider == "mock":
+            yield _mock_chat(system, user)
+            return
+        stream = self._client.chat.completions.create(
+            model=self.model, temperature=temperature, stream=True,
+            messages=[{"role": "system", "content": system},
+                      {"role": "user", "content": user}])
+        for part in stream:
+            delta = part.choices[0].delta.content if part.choices else None
+            if delta:
+                yield delta
 
     def chat(self, system: str, user: str, temperature: float = 0.0) -> str:
         if self.provider == "mock":
             return _mock_chat(system, user)
         last_error: Exception | None = None
-        for attempt in range(6):
+        for attempt in range(3):
             try:
                 response = self._client.chat.completions.create(
                     model=self.model,
@@ -50,7 +65,7 @@ class LLMClient:
                 msg = str(exc).lower()
                 if any(code in msg for code in
                        ("429", "500", "502", "503", "504", "rate", "timeout")):
-                    time.sleep(min(2 ** attempt * 5, 60))
+                    time.sleep(min(2 ** attempt * 2, 10))
                     continue
                 raise
         raise RuntimeError(f"LLM call failed after retries: {last_error}")

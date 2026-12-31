@@ -13,14 +13,14 @@ BOXES = [
     (0.28, 0.78, 0.20, 0.16, "Ingestion\nPyMuPDF extract\nchunk + metadata\n(file, page, id)", "#dbeafe"),
     (0.54, 0.78, 0.20, 0.16, "Embeddings\nall-MiniLM-L6-v2\n(local) or OpenAI", "#dbeafe"),
     (0.80, 0.78, 0.18, 0.16, "ChromaDB\npersistent\nvector store", "#bfdbfe"),
-    (0.02, 0.42, 0.20, 0.16, "Employee\nquestion\n(Streamlit UI)", "#dcfce7"),
+    (0.02, 0.42, 0.20, 0.16, "Employee question\n(Streamlit UI)\nintent routing first", "#dcfce7"),
     (0.28, 0.42, 0.20, 0.16, "Hybrid retrieval\nsemantic + BM25\nRRF merge/rank", "#fef9c3"),
-    (0.54, 0.42, 0.20, 0.16, "Evidence judge\n(LangGraph agent)\nsufficient?", "#fef9c3"),
+    (0.54, 0.42, 0.20, 0.16, "Evidence check\nscore thresholds +\nLLM judge if borderline", "#fef9c3"),
     (0.80, 0.55, 0.18, 0.14, "Answer with\ncitations\n[file, p.N]", "#dcfce7"),
     (0.80, 0.34, 0.18, 0.14, "Rewrite query\nretry (max 2)", "#fee2e2"),
     (0.54, 0.10, 0.20, 0.14, "Insufficient\nevidence reply", "#fee2e2"),
     (0.02, 0.10, 0.42, 0.14,
-     "Security: retrieved text = untrusted data\ninjection detection + delimiters + system rules",
+     "Security: untrusted data, injection quarantine + redaction,\nrate/upload limits, per-session isolation, security log",
      "#f3e8ff"),
 ]
 

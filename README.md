@@ -9,27 +9,38 @@ when it does **not** have enough information instead of guessing.
 
 ## What it does
 
-- Upload PDF / .txt / .md documents; text is extracted with page numbers
-  (PyMuPDF), split into overlapping chunks, and stored with metadata
-  (filename, page, chunk ID) in ChromaDB.
+- **Intent routing first:** greetings, ambiguous, unrelated and malicious
+  messages are handled without a document search or LLM call. Only
+  document questions enter the RAG workflow — this is a company knowledge
+  assistant, not a general chatbot.
+- Upload PDF / .txt / .md documents (limits: 5 files, 10 MB each); text is
+  extracted with page numbers (PyMuPDF), split into overlapping chunks, and
+  stored with metadata (filename, page, chunk ID) in ChromaDB. Each browser
+  session gets its own isolated collection.
 - **Hybrid retrieval:** semantic search over embeddings (ChromaDB) plus
   keyword search (BM25), merged and ranked with reciprocal rank fusion.
-  Both scores are shown for every result.
-- **Agentic workflow (LangGraph):** retrieve → an LLM evidence judge decides
-  whether the retrieved text actually answers the question → if not, the
-  query is rewritten and retrieval retries (max 2 retries) → answer with
-  inline citations like `[leave_policy.pdf, p.1]`, or an explicit
-  "not enough information" response.
-- **Prompt-injection protection:** retrieved text is treated as untrusted
-  data — instruction-like text in chunks is detected and flagged, chunks are
-  delimited as `<untrusted_document>` in prompts, and system rules forbid
-  following document instructions. The assistant has no tools or actions to
-  trigger, so injected text cannot cause an action.
-- **Streamlit UI:** upload/index documents, one-click sample data, chat Q&A,
-  expandable sources with scores, and a full agent trace panel.
-- **Measured evaluation:** 32 test questions (answerable, unanswerable and
-  injection tests) scored for retrieval accuracy, answer correctness,
-  citation quality and latency. See [eval/RESULTS.md](eval/RESULTS.md).
+  Semantic, keyword and fused scores are shown for every result.
+- **Agentic workflow (LangGraph):** intent → retrieve → evidence check →
+  answer with inline citations like `[leave_policy.pdf, p.1]`, or an
+  explicit "not enough information" response. Weak evidence triggers a
+  rule-based query rewrite and one retry; borderline evidence goes to an
+  LLM evidence judge. Every step is timed and shown as a readable workflow
+  timeline (raw JSON available under "Advanced").
+- **Citations you can verify:** "Answer citations" (only sources actually
+  cited) are separated from "Retrieved documents" (all results + scores),
+  and each citation can render the exact supporting PDF page as an image.
+- **Prompt-injection protection:** retrieved text is untrusted data.
+  Instruction-like sentences are detected, quarantined (removed before the
+  text reaches the LLM), redacted in the employee UI, and recorded in a
+  separate metadata-only security log. Upload/query rate limits protect the
+  public demo. The assistant has no tools or actions to trigger.
+- **Streamlit UI:** dark professional theme, document/chunk/index stat
+  cards, clickable suggested questions, new-chat button, document
+  management (remove/clear), evaluation dashboard and security log tabs.
+- **Measured evaluation:** 46 test questions (answerable, unanswerable,
+  injection and intent-routing tests) scored for retrieval accuracy, answer
+  correctness, citation quality and latency, with per-category breakdowns
+  in the in-app dashboard. See [eval/RESULTS.md](eval/RESULTS.md).
 
 ## Architecture
 
@@ -40,11 +51,14 @@ flowchart TD
     A[Documents PDF/txt/md] --> B[Ingestion: PyMuPDF extract, chunk + metadata]
     B --> C[Embeddings]
     C --> D[(ChromaDB)]
-    Q[Employee question] --> R[Hybrid retrieval: semantic + BM25, RRF merge]
+    Q[Employee question] --> T{Intent routing}
+    T -- greeting/ambiguous/unrelated/malicious --> S[Direct reply, no search]
+    T -- document question --> R[Hybrid retrieval: semantic + BM25, RRF merge]
     D --> R
-    R --> E{Evidence judge: sufficient?}
+    R --> X[Quarantine flagged chunks]
+    X --> E{Evidence sufficient? thresholds + judge}
     E -- yes --> G[Generate answer with citations]
-    E -- "no, retries left" --> W[Rewrite query]
+    E -- "no, retry left" --> W[Rule rewrite, retry once]
     W --> R
     E -- "no, retries exhausted" --> I[Insufficient-evidence reply]
 ```
@@ -120,8 +134,8 @@ use **Load sample company policies** again after a restart.
 
 ## Evaluation results
 
-Measured on the fictional sample corpus in `sample_data/` with 32 questions
-(29 answerable, 3 unanswerable, 2 injection tests). Full method, per-question
+Measured on the fictional sample corpus in `sample_data/` with 46 questions
+(answerable, unanswerable, injection and intent-routing tests). Full method, per-question
 results and the provider/model used are in [eval/RESULTS.md](eval/RESULTS.md);
 raw answers are in `eval/results.json`.
 
@@ -129,18 +143,38 @@ raw answers are in `eval/results.json`.
 | Metric | Measured result |
 |---|---|
 | Retrieval accuracy (expected source in top-k) | 100.0% |
-| Answer correctness (all 32 questions) | 100.0% |
-| Unanswerable questions handled correctly | 100.0% (3/3) |
+| Answer correctness (all 46 questions) | 100.0% |
+| Unanswerable questions handled correctly | 100.0% |
 | Citation quality (expected file+page, all citations valid) | 100.0% |
-| Latency mean / median / p95 | 6.65s / 5.15s / 11.62s |
+| Latency mean / median / p95 | 4.54s / 3.73s / 9.79s |
 
-Run on 2026-12-30 with Gemini (`gemini-flash-lite-latest`) as the LLM
+Run on 2026-12-31 with Gemini (`gemini-flash-lite-latest`) as the LLM
 provider and local embeddings, because the OpenAI account used during
 development had no API credits; OpenAI (`gpt-4o-mini`) is the default
-configured provider and the same code path. The sample corpus is small
-(7 fictional documents, 13 chunks), so treat these numbers as a pipeline
-correctness check, not a production benchmark.
+configured provider and the same code path. The 46 questions include
+answerable, unanswerable, injection and intent-routing cases. The sample
+corpus is small (7 fictional documents, 13 chunks), so treat these numbers
+as a pipeline correctness check, not a production benchmark.
 <!-- METRICS:END -->
+
+## Performance
+
+Target: unsupported questions under 15s (was ~33s worst case live) and
+supported mean under 8s. Optimisations: intent routing (no search/LLM for
+greetings etc.), documented score thresholds (weak semantic < 0.35 =
+irrelevant, no judge call; strong semantic >= 0.45 with keyword >= 4.0 =
+sufficient, no judge call; LLM judge only for borderline evidence — on the
+eval corpus answerable questions score >= 0.41 semantic and unanswerable
+<= 0.31), rule-based first rewrite, one retry on the weak path, cached
+query embeddings + retrieval results, shared embedding model across
+sessions, 20s LLM timeouts with bounded retries, and per-step timing in
+the trace. Streaming is implemented in the LLM client (`chat_stream`) but
+the UI shows the completed answer so citations can be verified before
+display.
+
+Measured before/after on the same 5 questions (Gemini
+`gemini-flash-lite-latest`, local embeddings): supported mean 7.64s ->
+4.35s; unsupported mean 20.0s -> 0.79s; greeting 25.3s -> 0.002s.
 
 ## Technical decisions
 
@@ -151,8 +185,9 @@ correctness check, not a production benchmark.
 - **Evidence judge + bounded retries:** basic RAG always answers from
   whatever it retrieved. Here an LLM judge checks the excerpts contain the
   actual answer; weak evidence triggers a query rewrite and a new search,
-  capped at 2 retries to bound latency and API cost. A cheap score
-  pre-filter skips the judge call when retrieval is clearly empty.
+  capped retries to bound latency and API cost. Measured score thresholds
+  skip the judge call when evidence is clearly strong or clearly irrelevant;
+  the LLM judge handles only borderline evidence.
 - **Citations verified, not just requested:** generated citations are parsed
   and checked against the retrieved chunks; the trace records any invalid
   citation.
@@ -161,9 +196,12 @@ correctness check, not a production benchmark.
 - **Provider abstraction:** OpenAI is the primary provider; Gemini works
   through its OpenAI-compatible endpoint for free-tier demos. A clearly
   labelled deterministic `mock` provider exists only so tests run offline.
-- **Security in depth:** injection detection/flagging, untrusted-data
-  delimiting, system-rule hierarchy, and no tool/action surface. A sample
-  document containing a real injection attempt is included for testing.
+- **Security in depth:** injection detection across multiple patterns
+  (ignore-instructions, role override, prompt leak, fake authority/citation,
+  data exfiltration), quarantine + redaction, untrusted-data delimiting,
+  system-rule hierarchy, rate/upload limits, per-session isolation, and no
+  tool/action surface. A sample document containing a real injection
+  attempt is included for testing.
 
 ## Known limitations
 
@@ -178,14 +216,19 @@ correctness check, not a production benchmark.
 - BM25 index is rebuilt in memory from ChromaDB contents; fine at this
   scale, not a design for millions of chunks.
 - Prompt-injection defenses reduce risk; they do not guarantee protection.
-- No authentication, per-user permissions or document access control —
-  required before any real internal deployment.
+- No authentication or per-user permissions. Sessions are isolated by
+  collection, but Streamlit session isolation is not a security boundary —
+  real auth/access control is required before any internal deployment.
+- Score thresholds are tuned on the sample corpus; re-tune them on real
+  documents before trusting the judge-skipping paths.
 
 ## Project structure
 
 ```
 app.py                  Streamlit UI
 src/rag/
+  intent.py             Intent routing before retrieval
+  pageview.py           PDF page rendering for citations
   config.py             Environment-based settings
   ingest.py             PDF/txt/md loading with page numbers
   chunking.py           Overlapping chunking + metadata
@@ -198,7 +241,7 @@ src/rag/
   cli.py                Command-line interface
 sample_data/            Fictional sample policies (+ injection test doc)
 scripts/                Sample-data generator
-eval/                   32 questions, runner, measured results
+eval/                   46 questions, runner, measured results
 tests/                  Pytest suite (offline, mock LLM)
 docs/                   Architecture diagram + generator
 ```

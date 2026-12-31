@@ -25,3 +25,17 @@ def verify_citations(answer: str, chunks: list[dict]) -> dict:
         "invalid": invalid,
         "all_valid": bool(cited) and not invalid,
     }
+
+
+def split_sources(answer: str, chunks: list[dict]) -> dict:
+    """Separate chunks actually cited in the answer from all retrieved.
+
+    Returns {"answer_citations": [...], "retrieved": [...]} where the first
+    list contains only retrieved chunks whose (filename, page) is cited.
+    """
+    cited = set(extract_citations(answer))
+    answer_citations = [
+        c for c in chunks
+        if (c["metadata"]["filename"], int(c["metadata"]["page"])) in cited
+    ]
+    return {"answer_citations": answer_citations, "retrieved": list(chunks)}

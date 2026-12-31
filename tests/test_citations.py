@@ -26,3 +26,14 @@ def test_verify_citations_valid_and_invalid():
     assert bad["invalid"] == [("unknown.pdf", 9)]
     none = verify_citations("No citations here.", CHUNKS)
     assert none["all_valid"] is False
+
+from rag.citations import split_sources
+
+def test_split_sources_only_cited_in_answer_citations():
+    chunks = [
+        {"text": "a", "metadata": {"filename": "leave_policy.pdf", "page": 1, "chunk_id": "1"}},
+        {"text": "b", "metadata": {"filename": "expense_policy.pdf", "page": 2, "chunk_id": "2"}},
+    ]
+    split = split_sources("20 days [leave_policy.pdf, p.1].", chunks)
+    assert [c["metadata"]["filename"] for c in split["answer_citations"]] == ["leave_policy.pdf"]
+    assert len(split["retrieved"]) == 2

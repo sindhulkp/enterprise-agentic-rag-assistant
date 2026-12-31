@@ -21,9 +21,15 @@ class HybridRetriever:
         self.store = store
         self._bm25: BM25Okapi | None = None
         self._chunks: list[dict] = []
+        self._search_cache: dict = {}
+        self._cached_version = -1
         self.refresh()
 
     def refresh(self) -> None:
+        if getattr(self.store, "version", 0) == self._cached_version and self._chunks:
+            return
+        self._cached_version = getattr(self.store, "version", 0)
+        self._search_cache.clear()
         self._chunks = self.store.all_chunks()
         if self._chunks:
             self._bm25 = BM25Okapi([tokenize(c["text"]) for c in self._chunks])
@@ -56,6 +62,10 @@ class HybridRetriever:
         retrievers found it), the fused rrf_score, its rank, and any
         prompt-injection flags detected in the chunk text.
         """
+        self.refresh()
+        cache_key = (query, top_k, pool, self._cached_version)
+        if cache_key in self._search_cache:
+            return [dict(c) for c in self._search_cache[cache_key]]
         semantic = self.store.semantic_search(query, pool)
         keyword = self.keyword_search(query, pool)
 
@@ -82,4 +92,6 @@ class HybridRetriever:
             entry["rank"] = rank
             entry["rrf_score"] = round(entry["rrf_score"], 6)
             entry["injection_flags"] = detect_injection(entry["text"])
-        return results[:top_k]
+        final = results[:top_k]
+        self._search_cache[cache_key] = [dict(c) for c in final]
+        return final
