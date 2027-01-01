@@ -10,9 +10,9 @@ from __future__ import annotations
 import re
 
 STARTERS = [
-    ("👋 Say hello", "Hello!"),
-    ("📄 What can you do?", "What can you help me with?"),
-    ("📚 How do I add documents?", "How do I add my documents?"),
+    ("Say hello", "Hello!"),
+    ("What can you do?", "What can you help me with?"),
+    ("How do I add documents?", "How do I add my documents?"),
 ]
 
 # Topic keywords -> a natural question about that topic.
@@ -53,7 +53,7 @@ def suggest_questions(chunks: list[dict], limit: int = 4) -> list[tuple[str, str
     for keyword, question in TOPIC_QUESTIONS:
         if keyword in text and question not in [q for _, q in suggestions]:
             label = keyword.title()
-            suggestions.append((f"💬 {label}", question))
+            suggestions.append((label, question))
         if len(suggestions) >= limit:
             return suggestions
     # Fall back to per-document questions so new/unknown documents still
@@ -64,5 +64,5 @@ def suggest_questions(chunks: list[dict], limit: int = 4) -> list[tuple[str, str
         title = re.sub(r"[_-]+", " ", name.rsplit(".", 1)[0]).strip().title()
         question = f"What does the {title} document say?"
         if question not in [q for _, q in suggestions]:
-            suggestions.append((f"📄 {title}", question))
+            suggestions.append((title, question))
     return suggestions[:limit]

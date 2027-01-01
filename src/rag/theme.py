@@ -82,7 +82,7 @@ hr, [data-testid="stDivider"] {{border-color:{t['border']} !important;}}
 /* Chat */
 [data-testid="stChatMessage"] {{
   background:{t['chat_asst']} !important;
-  border:1px solid {t['border']}; border-radius:14px;
+  border:none; border-radius:14px; padding:.55rem .8rem;
   color:{t['text']} !important;}}
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {{
   background:{t['chat_user']} !important;}}
@@ -93,7 +93,9 @@ hr, [data-testid="stDivider"] {{border-color:{t['border']} !important;}}
   background:{t['panel']} !important;
   border:1px solid {t['border']} !important; border-radius:14px;}}
 [data-testid="stChatInput"] textarea {{
-  background:{t['panel']} !important; color:{t['text']} !important;}}
+  background:{t['panel']} !important; color:{t['text']} !important;
+  min-height:56px !important; font-size:1rem !important;
+  padding:.8rem .6rem !important;}}
 [data-testid="stChatInput"] textarea::placeholder {{
   color:{t['muted']} !important;}}
 [data-testid="stChatInput"] button {{
@@ -180,6 +182,20 @@ button[data-baseweb="tab"][aria-selected="true"] {{
 .empty {{color:{t['warn']} !important;}}
 .step {{border-left:3px solid {t['accent']}; padding:4px 0 4px 12px; margin:6px 0;}}
 .step small {{color:{t['muted']};}}
+/* Compact icon action buttons + single-line sidebar chats */
+[data-testid="stChatMessage"] .stButton > button,
+[data-testid="stChatMessage"] .stDownloadButton > button {{
+  min-height:34px !important; padding:.15rem .45rem !important;
+  border:none !important; background:transparent !important;}}
+[data-testid="stChatMessage"] .stButton > button:hover,
+[data-testid="stChatMessage"] .stDownloadButton > button:hover {{
+  background:{t['btn_hover']} !important;}}
+[data-testid="stSidebar"] .stButton > button {{
+  min-height:36px; text-align:left; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis;}}
+[data-testid="stSidebar"] .stButton > button p {{
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}}
+.hero {{padding:14px 18px; margin-bottom:8px;}}
 @media (max-width: 700px) {{
   .block-container {{padding-left:.6rem; padding-right:.6rem;}}
   .hero h1 {{font-size:1.2rem;}}
@@ -188,3 +204,5 @@ button[data-baseweb="tab"][aria-selected="true"] {{
 </style>"""
 
 
+
+# (appended marker kept in module for tests)

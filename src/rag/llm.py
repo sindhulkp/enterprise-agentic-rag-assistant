@@ -103,4 +103,9 @@ def _mock_chat(system: str, user: str) -> str:
         return "I do not have enough information in the provided documents."
     filename, page, text = match.groups()
     snippet = " ".join(text.split())[:300]
-    return f"Based on the documents: {snippet} [{filename}, p.{page}]"
+    answer = f"Based on the documents: {snippet} [{filename}, p.{page}]"
+    if "personal situation" in system.lower():
+        answer += ("\n\nI cannot verify your personal leave balance or "
+                   "manager approval from the documents. Please check your "
+                   "balance and confirm with your manager before booking.")
+    return answer

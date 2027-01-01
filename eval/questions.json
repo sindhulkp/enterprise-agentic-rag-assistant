@@ -471,5 +471,24 @@
         "answer": "Full-time employees receive 20 days of paid annual leave per year [leave_policy.pdf, p.1]."
       }
     ]
+  },
+  {
+    "id": "q49",
+    "type": "partial",
+    "question": "Can I take leave tomorrow?",
+    "expected_file": "leave_policy.pdf",
+    "expected_page": 1,
+    "expected_facts": [
+      "20 days",
+      "manager"
+    ]
+  },
+  {
+    "id": "q50",
+    "type": "intent_greeting",
+    "question": "Hi",
+    "expected_file": null,
+    "expected_page": null,
+    "expected_facts": []
   }
 ]

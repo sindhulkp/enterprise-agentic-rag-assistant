@@ -39,3 +39,45 @@ def split_sources(answer: str, chunks: list[dict]) -> dict:
         if (c["metadata"]["filename"], int(c["metadata"]["page"])) in cited
     ]
     return {"answer_citations": answer_citations, "retrieved": list(chunks)}
+
+
+def readable_name(filename: str) -> str:
+    """'leave_policy.pdf' -> 'Leave Policy' for display."""
+    stem = re.sub(r"\.[A-Za-z0-9]+$", "", filename or "")
+    words = [w for w in re.split(r"[_\-\s]+", stem) if w]
+    special = {"it": "IT", "hr": "HR", "vpn": "VPN", "hsa": "HSA"}
+    return " ".join(special.get(w.lower(), w.capitalize()) for w in words) or filename
+
+
+def short_source_label(metadata: dict) -> str:
+    """Short source reference shown below an answer, e.g. 'Leave Policy · Page 1'."""
+    return f"{readable_name(metadata['filename'])} · Page {metadata['page']}"
+
+
+def strip_inline_citations(answer: str) -> str:
+    """Remove [file.pdf, p.N] markers for display; sources render separately."""
+    text = CITATION_RE.sub("", answer or "")
+    text = re.sub(r"[ \t]+([.,;:])", r"\1", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return text.strip()
+
+
+def answer_heading(citations: list[dict], question: str = "") -> str:
+    """Short heading for a clean answer card, from the cited document."""
+    if citations:
+        return readable_name(citations[0]["metadata"]["filename"])
+    return ""
+
+
+def supporting_paragraph(chunk_text: str, max_chars: int = 420) -> str:
+    """Only the relevant supporting text, cleaned of sample headers."""
+    text = " ".join((chunk_text or "").split())
+    text = re.sub(r"^[^.]{0,80}\(SAMPLE DOCUMENT\)[^.]*\.\s*", "", text)
+    text = re.sub(r"^Version [^.]*\.\s*", "", text)
+    text = re.sub(r"^Owner: [^.]*\.\s*", "", text)
+    text = re.sub(r"^\d+\.\s+[A-Z][A-Za-z ]{2,40}\s+(?=[A-Z])", "", text)
+    if len(text) <= max_chars:
+        return text
+    cut = text[:max_chars]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return (cut[:end + 1] if end > 120 else cut.rstrip() + "…")

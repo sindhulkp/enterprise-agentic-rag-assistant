@@ -12,8 +12,10 @@ when it does **not** have enough information instead of guessing.
 - **Accounts and private workspaces:** sign up / log in (passwords hashed
   with PBKDF2 + salt, SQLite storage). Each user's uploaded documents,
   search index and chat history are private to that user. A clearly
-  labelled one-click **demo account** (`demo` / `demo1234`) plus
-  **Load sample company policies** lets recruiters test without sign-up.
+  **Try the demo** button gives every visitor a fresh, private demo
+  session (its own documents, index and chats, deleted on log-out or
+  after 24 hours) with sample policies auto-loaded — visitors never see
+  each other's conversations or uploads.
 - **Separate admin dashboard:** evaluation results, security log, user
   feedback and system settings are visible only to administrators
   (see Admin setup). Regular users see a clean dashboard with no model
@@ -40,8 +42,15 @@ when it does **not** have enough information instead of guessing.
   supporting PDF page as an image, including for uploaded documents.
 - **Suggested questions** are generated from your indexed documents and
   refresh when documents change.
-- **Response actions:** Copy, Regenerate, thumbs up/down feedback, and
-  download a response or the whole conversation as a PDF with citations.
+- **Clean answers:** short heading, concise paragraphs, and short
+  clickable sources below the answer (e.g. *Leave Policy · Page 1*)
+  showing only the supporting paragraph, with the full page on request.
+  Compact icon actions (copy, regenerate, thumbs up/down, PDF) with
+  hover tooltips; whole-conversation PDF export too.
+- **Partial-information reasoning:** personal questions such as *"Can I
+  take leave tomorrow?"* explain the policy with citations and clearly
+  state what cannot be verified (personal balance, manager approval),
+  with a practical next step — never a bare refusal or an assumption.
 - **Light/dark mode** toggle (saved per user), responsive layout for
   laptops, tablets and phones, and plain-language loading messages.
 - **Prompt-injection protection:** retrieved text is untrusted data.
@@ -109,9 +118,11 @@ Web UI:
 streamlit run app.py
 ```
 
-Log in, or click **Try the demo**, then **Load sample company
-policies** in the sidebar and ask, for example, *"How many annual leave
-days do I get?"* Follow-ups work too: *"What about part-time employees?"*
+Click **Try the demo** (sample policies load automatically into your
+private session) or log in, then ask, for example, *"How many annual
+leave days do I get?"* Follow-ups work too: *"What about part-time
+employees?"* and *"Can I take leave tomorrow?"* Attach documents with
+the paperclip in the chat box; Shift+Enter adds a new line.
 
 ## Admin setup
 
@@ -127,8 +138,14 @@ ADMIN_PASSWORD=<choose-a-strong-password>
 On Render: service → **Environment** → add `ADMIN_PASSWORD` → Save
 (the service redeploys). Then log in as `admin` with that password and
 open **Admin dashboard** in the sidebar. Without `ADMIN_PASSWORD`,
-admin login is disabled. The public demo login is `demo` / `demo1234`
-(regular user role only).
+admin login is disabled. There is no shared demo account: each
+**Try the demo** click creates an isolated ephemeral demo workspace.
+
+Forgot password is admin-assisted because this deployment has no email
+service: the user requests a reset on the login page, the one-time
+token (24-hour expiry, single use) appears in the admin dashboard's
+**Password resets** tab, and the admin hands it to the user through a
+trusted channel. No email is sent.
 
 Command line:
 
@@ -159,8 +176,9 @@ use **Load sample company policies** again after a restart.
 
 ## Evaluation results
 
-Measured on the fictional sample corpus in `sample_data/` with 48 questions
-(answerable, unanswerable, injection and intent-routing tests). Full method, per-question
+Measured on the fictional sample corpus in `sample_data/` with 50 questions
+(answerable, unanswerable, injection, intent-routing, follow-up and
+partial-information tests). Full method, per-question
 results and the provider/model used are in [eval/RESULTS.md](eval/RESULTS.md);
 raw answers are in `eval/results.json`.
 
@@ -168,16 +186,17 @@ raw answers are in `eval/results.json`.
 | Metric | Measured result |
 |---|---|
 | Retrieval accuracy (expected source in top-k) | 100.0% |
-| Answer correctness (all 48 questions) | 100.0% |
+| Answer correctness (all 50 questions) | 100.0% |
 | Unanswerable questions handled correctly | 100.0% |
 | Citation quality (expected file+page, all citations valid) | 100.0% |
-| Latency mean / median / p95 | 2.55s / 1.77s / 6.49s |
+| Latency mean / median / p95 | 1.78s / 1.54s / 4.21s |
 
 Run on 2026-12-31 with Gemini (`gemini-flash-lite-latest`) as the LLM
 provider and local embeddings, because the OpenAI account used during
 development had no API credits; OpenAI (`gpt-4o-mini`) is the default
-configured provider and the same code path. The 48 questions include
-answerable, unanswerable, injection, intent-routing and follow-up cases. The sample
+configured provider and the same code path. The 50 questions include
+answerable, unanswerable, injection, intent-routing, follow-up and
+partial-information cases. The sample
 corpus is small (7 fictional documents, 13 chunks), so treat these numbers
 as a pipeline correctness check, not a production benchmark.
 <!-- METRICS:END -->
@@ -242,8 +261,11 @@ Measured before/after on the same 5 questions (Gemini
   scale, not a design for millions of chunks.
 - Prompt-injection defenses reduce risk; they do not guarantee protection.
 - Authentication is demo-grade (hashed passwords + roles in SQLite), not
-  enterprise SSO/OAuth, and there is no email verification or password
-  reset. On free-tier hosting without a persistent disk, accounts, chat
+  enterprise SSO/OAuth, and there is no email verification; password
+  reset is admin-assisted (one-time token shown in the admin dashboard,
+  no email sent). Stop-generating uses Streamlit's native stop control
+  plus a cancellation check between agent steps; an LLM call already in
+  flight finishes server-side but its answer is discarded. On free-tier hosting without a persistent disk, accounts, chat
   history, uploaded files and indexes reset when the service restarts or
   redeploys.
 - Score thresholds are tuned on the sample corpus; re-tune them on real
@@ -271,7 +293,7 @@ src/rag/
   cli.py                Command-line interface
 sample_data/            Fictional sample policies (+ injection test doc)
 scripts/                Sample-data generator
-eval/                   48 questions, runner, measured results
+eval/                   50 questions, runner, measured results
 tests/                  Pytest suite (offline, mock LLM)
 docs/                   Architecture diagram + generator
 ```

@@ -47,16 +47,9 @@ DOCUMENT_HINT_RE = re.compile(
     r"wellness|retirement|401|hsa|parental|sick|vacation|anchor|core\s+hours)\b", re.I)
 
 RESPONSES = {
-    "greeting": ("Hello! Great to see you. I can answer questions about "
-                 "your company policies and documents, with citations to "
-                 "the exact source page. Upload a document or load the "
-                 "sample policies, then ask me anything about them."),
-    "general": ("I'm your company knowledge assistant. Upload policy "
-                "documents (or load the sample policies) and ask questions "
-                "in plain words — I search the documents, check the "
-                "evidence, and answer with citations to the exact page. "
-                "If the answer isn't in your documents, I'll say so "
-                "instead of guessing."),
+    "greeting": "Hi! How can I help you today?",
+    "general": ("I answer questions about your company documents, with "
+                "sources. What would you like to know?"),
     "ambiguous": ("Could you tell me a bit more about what you'd like to know? "
                   "For example, which policy or topic should I look up?"),
     "unrelated": ("I'm a company knowledge assistant, so I only answer "
@@ -116,3 +109,25 @@ def classify_intent(text: str, llm=None) -> IntentResult:
     if UNRELATED_RE.search(stripped) and not DOCUMENT_HINT_RE.search(stripped):
         return IntentResult("unrelated", "General topic outside company documents.")
     return IntentResult("document", "Document/policy question (default route).")
+
+
+def greeting_response(text: str) -> str:
+    """Brief, natural greeting that mirrors the user (no capability pitch)."""
+    t = (text or "").strip().lower()
+    if "good morning" in t:
+        return "Good morning! How can I help you today?"
+    if "good afternoon" in t:
+        return "Good afternoon! How can I help you today?"
+    if "good evening" in t:
+        return "Good evening! How can I help you today?"
+    if t.startswith(("thank", "thanks")):
+        return "You're welcome! Anything else I can help with?"
+    if t.startswith(("bye", "goodbye")):
+        return "Goodbye! Come back any time."
+    if "how are you" in t:
+        return "I'm doing well, thanks! How can I help you today?"
+    if t.startswith("hello"):
+        return "Hello! How can I help you today?"
+    if t.startswith("hey"):
+        return "Hey! How can I help you today?"
+    return "Hi! How can I help you today?"

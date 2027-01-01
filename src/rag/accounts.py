@@ -80,6 +80,10 @@ class AccountStore:
             id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL,
             user_id INTEGER NOT NULL, rating INTEGER NOT NULL,
             created_at TEXT NOT NULL, UNIQUE(message_id, user_id));
+        CREATE TABLE IF NOT EXISTS password_resets(
+            id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+            token_hash TEXT NOT NULL, created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS security_events(
             id INTEGER PRIMARY KEY, user_id INTEGER, event_json TEXT NOT NULL,
             created_at TEXT NOT NULL);
@@ -284,3 +288,99 @@ class AccountStore:
             event["recorded_at"] = row["created_at"]
             out.append(event)
         return out
+
+
+    # -- ephemeral demo sessions -------------------------------------------
+    def create_demo_session(self) -> dict:
+        """Fresh isolated demo workspace per visitor (role 'demo').
+
+        Each Try-Demo click creates a unique account with its own
+        documents, index and chats, separate from registered users and
+        from every other demo visitor.
+        """
+        self.purge_demo_sessions(max_age_hours=24)
+        username = f"demo-{secrets.token_hex(4)}"
+        user = self.create_user(username, secrets.token_urlsafe(24),
+                                role="demo")
+        return user
+
+    def delete_user_cascade(self, user_id: int) -> None:
+        convo_ids = [r[0] for r in self._conn.execute(
+            "SELECT id FROM conversations WHERE user_id=?", (user_id,))]
+        for cid in convo_ids:
+            self._conn.execute(
+                "DELETE FROM messages WHERE conversation_id=?", (cid,))
+        for table in ("conversations", "documents", "feedback",
+                      "password_resets"):
+            self._conn.execute(
+                f"DELETE FROM {table} WHERE user_id=?", (user_id,))
+        self._conn.execute("DELETE FROM users WHERE id=?", (user_id,))
+        self._conn.commit()
+
+    def purge_demo_sessions(self, max_age_hours: float = 24) -> list[int]:
+        """Delete demo accounts older than max_age; return their ids so
+        the caller can remove their files/index directories."""
+        from datetime import timedelta
+        cutoff = (datetime.now(timezone.utc)
+                  - timedelta(hours=max_age_hours)).isoformat(
+                      timespec="seconds")
+        ids = [r[0] for r in self._conn.execute(
+            "SELECT id FROM users WHERE role='demo' AND created_at<?",
+            (cutoff,))]
+        for uid in ids:
+            self.delete_user_cascade(uid)
+        return ids
+
+    # -- forgot password (admin-assisted; no email service) -----------------
+    def request_password_reset(self, username: str) -> None:
+        """Record a reset request. Publicly silent either way so account
+        existence is not revealed; the one-time token is visible only in
+        the admin dashboard, and the admin passes it to the user. No
+        email is sent (this deployment has no mail service)."""
+        user = self.get_user(username)
+        if not user or user["role"] == "demo":
+            return
+        token = secrets.token_urlsafe(18)
+        from datetime import timedelta
+        expires = (datetime.now(timezone.utc)
+                   + timedelta(hours=24)).isoformat(timespec="seconds")
+        self._conn.execute(
+            "INSERT INTO password_resets(user_id,token_hash,created_at,"
+            "expires_at) VALUES(?,?,?,?)",
+            (user["id"], hashlib.sha256(token.encode()).hexdigest()
+             + "$" + token, _now(), expires))
+        self._conn.commit()
+
+    def list_password_resets(self) -> list[dict]:
+        """Admin-only: pending reset tokens to hand to the user."""
+        out = []
+        for row in self._conn.execute(
+                "SELECT p.id,u.username,p.token_hash,p.created_at,"
+                "p.expires_at FROM password_resets p JOIN users u"
+                " ON u.id=p.user_id WHERE p.used=0 ORDER BY p.id DESC"):
+            item = dict(row)
+            item["token"] = item.pop("token_hash").split("$", 1)[-1]
+            out.append(item)
+        return out
+
+    def reset_password_with_token(self, username: str, token: str,
+                                  new_password: str) -> bool:
+        user = self.get_user(username)
+        if not user or len(new_password) < 6:
+            return False
+        digest = hashlib.sha256(token.strip().encode()).hexdigest()
+        row = self._conn.execute(
+            "SELECT id,expires_at,token_hash FROM password_resets"
+            " WHERE user_id=? AND used=0 ORDER BY id DESC",
+            (user["id"],)).fetchone()
+        if not row or row["expires_at"] < _now():
+            return False
+        if not hmac.compare_digest(row["token_hash"].split("$", 1)[0], digest):
+            return False
+        self._conn.execute(
+            "UPDATE users SET password_hash=? WHERE id=?",
+            (hash_password(new_password), user["id"]))
+        self._conn.execute(
+            "UPDATE password_resets SET used=1 WHERE id=?", (row["id"],))
+        self._conn.commit()
+        return True
